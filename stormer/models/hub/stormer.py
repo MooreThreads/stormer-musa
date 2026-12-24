@@ -1,8 +1,45 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from timm.models.vision_transformer import trunc_normal_, Mlp
-from xformers.ops import memory_efficient_attention, unbind
+
+from stormer.utils.musa_compat import configure_musa_precision
 from .weather_embedding import WeatherEmbedding
+
+configure_musa_precision()
+
+try:
+    from xformers.ops import memory_efficient_attention as _xformers_memory_efficient_attention
+    from xformers.ops import unbind
+except ImportError:
+    _xformers_memory_efficient_attention = None
+    unbind = torch.unbind
+
+
+def _sdpa_memory_efficient_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, attn_bias=None) -> torch.Tensor:
+    # MemEffAttention passes q, k, v with shape (B, N, H, D); F.scaled_dot_product_attention expects (B, H, N, D).
+    qt = q.transpose(1, 2)
+    kt = k.transpose(1, 2)
+    vt = v.transpose(1, 2)
+    if q.device.type == "musa":
+        head_dim = qt.shape[-1]
+        use_math = (q.dtype not in (torch.float16, torch.bfloat16)) or (head_dim % 8 != 0)
+        if use_math:
+            from torch.nn.attention import SDPBackend, sdpa_kernel
+
+            with sdpa_kernel(SDPBackend.MATH):
+                out = F.scaled_dot_product_attention(qt, kt, vt, attn_mask=attn_bias)
+        else:
+            out = F.scaled_dot_product_attention(qt, kt, vt, attn_mask=attn_bias)
+    else:
+        out = F.scaled_dot_product_attention(qt, kt, vt, attn_mask=attn_bias)
+    return out.transpose(1, 2)
+
+
+def memory_efficient_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, attn_bias=None) -> torch.Tensor:
+    if _xformers_memory_efficient_attention is not None and q.device.type != "musa":
+        return _xformers_memory_efficient_attention(q, k, v, attn_bias=attn_bias)
+    return _sdpa_memory_efficient_attention(q, k, v, attn_bias=attn_bias)
 
 
 def modulate(x, shift, scale):

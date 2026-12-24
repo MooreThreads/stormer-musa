@@ -1,5 +1,6 @@
 import os
 
+import stormer  # noqa: F401 - registers MUSA Lightning accelerator & muDNN precision settings
 from lightning.pytorch.cli import LightningCLI, SaveConfigCallback
 from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.strategies import FSDPStrategy

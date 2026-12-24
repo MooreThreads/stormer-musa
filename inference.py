@@ -5,6 +5,7 @@ from torchvision.transforms import transforms
 from stormer.data.iterative_dataset import ERA5MultiLeadtimeDataset
 from stormer.models.iterative_module import GlobalForecastIterativeModule
 from stormer.models.hub.stormer import Stormer
+from stormer.utils.musa_compat import get_preferred_device
 
 variables = [
     "2m_temperature",
@@ -77,7 +78,7 @@ variables = [
     "specific_humidity_925",
     "specific_humidity_1000",
 ]
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+device = get_preferred_device()
 
 # load pretrained model
 net = Stormer(
